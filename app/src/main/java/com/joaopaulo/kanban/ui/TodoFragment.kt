@@ -8,10 +8,11 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.firebase.firestore.ListenerRegistration
 import com.joaopaulo.kanban.R
 import com.joaopaulo.kanban.data.model.Status
-import com.joaopaulo.kanban.databinding.FragmentRegisterBinding
 import com.joaopaulo.kanban.data.model.Task
+import com.joaopaulo.kanban.data.repository.TaskRepository
 import com.joaopaulo.kanban.databinding.FragmentTodoBinding
 import com.joaopaulo.kanban.ui.adapter.TaskAdapter
 
@@ -20,12 +21,13 @@ class TodoFragment : Fragment() {
     private val binding get() = _binding!!
 
     private lateinit var taskAdapter: TaskAdapter
+    private val repository = TaskRepository()
+    private var listener: ListenerRegistration? = null
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        // Inflate the layout for this fragment
         _binding = FragmentTodoBinding.inflate(inflater, container, false)
         return binding.root
     }
@@ -33,25 +35,47 @@ class TodoFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         initListeners()
-
-        initRecyclerViewTask(getTask())
+        initRecyclerViewTask(emptyList())
+        listenTasks()
     }
-    private fun initListeners(){
+
+    private fun initListeners() {
         binding.floatingActionButton2.setOnClickListener {
             findNavController().navigate(R.id.action_homeFragment_to_formTaskFragment)
         }
     }
-    private fun initRecyclerViewTask(taskList: List<Task>){
-        taskAdapter = TaskAdapter(requireContext(),taskList){task , option -> optionSelected(task, option)}
+
+    private fun listenTasks() {
+        listener = repository.listenByStatus(
+            Status.TODO,
+            onResult = { tasks ->
+                if (_binding != null) initRecyclerViewTask(tasks)
+            },
+            onError = { erro ->
+                if (_binding != null) {
+                    Toast.makeText(requireContext(), "Erro: ${erro.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    private fun initRecyclerViewTask(taskList: List<Task>) {
+        taskAdapter = TaskAdapter(requireContext(), taskList) { task, option ->
+            optionSelected(task, option)
+        }
         binding.recyclerViewTask.layoutManager = LinearLayoutManager(requireContext())
         binding.recyclerViewTask.setHasFixedSize(true)
-
         binding.recyclerViewTask.adapter = taskAdapter
     }
-    private fun optionSelected(task:Task, option:Int){
-        when(option){
+
+    private fun optionSelected(task: Task, option: Int) {
+        when (option) {
             TaskAdapter.SELECT_REMOVER -> {
-                Toast.makeText(requireContext(), "Removendo ${task.description}", Toast.LENGTH_SHORT).show()
+                repository.delete(task) { ok ->
+                    if (ok && _binding != null) {
+                        Toast.makeText(requireContext(), "Tarefa removida", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
             TaskAdapter.SELECT_EDIT -> {
                 Toast.makeText(requireContext(), "Editando ${task.description}", Toast.LENGTH_SHORT).show()
@@ -60,22 +84,17 @@ class TodoFragment : Fragment() {
                 Toast.makeText(requireContext(), "Detalhes ${task.description}", Toast.LENGTH_SHORT).show()
             }
             TaskAdapter.SELECT_NEXT -> {
-                Toast.makeText(requireContext(), "Próximo", Toast.LENGTH_SHORT).show()
+                // Todo -> Doing
+                task.status = Status.DOING
+                repository.update(task) { }
             }
         }
-
     }
-    private fun getTask() = listOf(
-        Task("0", "Criar nova tela do app",Status.TODO),
-        Task("1", "Validar informações na tela de login",Status.TODO),
-        Task("2", "Adicionar nova funcionalidade do app",Status.TODO),
-        Task("3", "Salvar token Localmente",Status.TODO),
-        Task("4", "Criar layout da tela de login do app", Status.TODO),
 
-    )
     override fun onDestroyView() {
         super.onDestroyView()
-        _binding=null
+        listener?.remove()
+        listener = null
+        _binding = null
     }
-
 }
